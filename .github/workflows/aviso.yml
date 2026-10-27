@@ -1,0 +1,55 @@
+name: aviso
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Mandar al celular un aviso de prueba con lo que hay hoy en IMAX"
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar cartelera IMAX
+        id: revisar
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python aviso.py ${{ inputs.prueba && '--prueba' || '' }}
+
+      # Ya avisó: se apaga para no repetir el aviso cada 15 minutos.
+      - name: Apagar el chequeo
+        if: steps.revisar.outputs.encontrado == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable aviso.yml --repo "${{ github.repository }}"
+
+      # Avisa una sola vez: cuando esta es la segunda falla seguida después de un
+      # chequeo que anduvo (así un corte de red pasajero no genera alarma).
+      - name: Avisar que no se puede leer la página
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          anteriores=$(gh run list --workflow aviso.yml --repo "${{ github.repository }}" \
+            --status completed --limit 2 --json conclusion --jq '[.[].conclusion] | join(",")')
+          echo "Chequeos anteriores: $anteriores"
+          if [ "$anteriores" = "failure,success" ]; then
+            curl -sS \
+              -H "Title: El aviso de Dune 3 no puede leer la página" \
+              -H "Tags: warning" \
+              -H "Click: ${{ github.server_url }}/${{ github.repository }}/actions" \
+              -d "La cartelera de Showcase cambió o no responde. Mientras tanto, revisá todoshowcase.com a mano." \
+              "https://ntfy.sh/$NTFY_TOPIC"
+          fi
