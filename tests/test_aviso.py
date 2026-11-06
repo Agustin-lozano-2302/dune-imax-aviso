@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from aviso import FormatoCambiado, es_dune, peliculas_imax  # noqa: E402
+from aviso import FormatoCambiado, dunes_nuevos, es_dune, parte_de_dune, peliculas_imax  # noqa: E402
 
 CARTELERA = (pathlib.Path(__file__).parent / "cartelera_sin_dune.html").read_text(
     encoding="utf-8", errors="replace"
@@ -64,6 +64,48 @@ class EsDune(unittest.TestCase):
     def test_no_confunde_otras_palabras(self):
         for titulo in ["Dunes", "Fortuna", "Duncan", "La Odisea"]:
             self.assertFalse(es_dune(titulo), titulo)
+
+
+class ParteDeDune(unittest.TestCase):
+    def test_reconoce_cada_parte(self):
+        casos = {
+            "Dune": "parte 1",
+            "Duna": "parte 1",
+            "Dune: Parte Uno": "parte 1",
+            "DUNE: PART ONE (IMAX)": "parte 1",
+            "Dune 2D": "parte 1",
+            "Dune: Parte Dos": "parte 2",
+            "Dune: Part Two": "parte 2",
+            "Dune 2": "parte 2",
+            "Dune: Parte II": "parte 2",
+            "Dune: Parte Tres": "parte 3",
+            "Dune: Part Three": "parte 3",
+            "Dune 3 (IMAX)": "parte 3",
+            "Duna: Parte III": "parte 3",
+            "Maratón Dune": "maratón",
+            "Dune: Parte Uno y Dos": "maratón",
+            "La Odisea": None,
+        }
+        for titulo, esperado in casos.items():
+            self.assertEqual(parte_de_dune(titulo), esperado, titulo)
+
+
+class DunesNuevos(unittest.TestCase):
+    PELICULAS = [
+        ("Godzilla Minus Zero", "g"),
+        ("Dune: Parte Dos", "d2"),
+        ("Dune", "d1"),
+        ("Dune (Subtitulada)", "d1-sub"),
+    ]
+
+    def test_avisa_cada_parte_una_vez(self):
+        nuevos = dunes_nuevos(self.PELICULAS, set())
+        self.assertEqual(
+            nuevos, [("parte 2", "Dune: Parte Dos", "d2"), ("parte 1", "Dune", "d1")]
+        )
+
+    def test_no_repite_las_ya_avisadas(self):
+        self.assertEqual(dunes_nuevos(self.PELICULAS, {"parte 1", "parte 2"}), [])
 
 
 if __name__ == "__main__":

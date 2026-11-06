@@ -1,18 +1,26 @@
 name: aviso
 
 on:
+  # GitHub no respeta este horario: en la práctica lo corre cada 4-6 horas. Queda
+  # como respaldo; el disparo frecuente viene de afuera (ver README).
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       prueba:
         description: "Mandar al celular un aviso de prueba con lo que hay hoy en IMAX"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   actions: write
-  contents: read
+  contents: write
+
+# Si dos disparos coinciden, el segundo espera: así no se avisa dos veces lo mismo
+# ni chocan al guardar avisados.json.
+concurrency:
+  group: aviso
+  cancel-in-progress: false
 
 jobs:
   revisar:
@@ -25,11 +33,21 @@ jobs:
         id: revisar
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python aviso.py ${{ inputs.prueba && '--prueba' || '' }}
+        run: python aviso.py ${{ inputs.prueba == true && '--prueba' || '' }}
 
-      # Ya avisó: se apaga para no repetir el aviso cada 15 minutos.
+      # Recuerda qué partes ya se avisaron para no repetirlas en el próximo chequeo.
+      - name: Guardar partes avisadas
+        if: steps.revisar.outputs.nuevos == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add avisados.json
+          git commit -m "Avisado: $(tr -d '\n' < avisados.json)"
+          git push
+
+      # Ya avisó las tres partes: se apaga.
       - name: Apagar el chequeo
-        if: steps.revisar.outputs.encontrado == 'true'
+        if: steps.revisar.outputs.completo == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow disable aviso.yml --repo "${{ github.repository }}"
@@ -47,7 +65,7 @@ jobs:
           echo "Chequeos anteriores: $anteriores"
           if [ "$anteriores" = "failure,success" ]; then
             curl -sS \
-              -H "Title: El aviso de Dune 3 no puede leer la página" \
+              -H "Title: El aviso de Dune en IMAX no puede leer la página" \
               -H "Tags: warning" \
               -H "Click: ${{ github.server_url }}/${{ github.repository }}/actions" \
               -d "La cartelera de Showcase cambió o no responde. Mientras tanto, revisá todoshowcase.com a mano." \
